@@ -528,7 +528,9 @@ jobs:
               if failure is not None:
                   assert phase == "red", case.attrib
                   detail = " ".join((failure.get("message", "") + " " + (failure.text or "")).split())
-                  assert "AssertionError" in detail or failure.get("type") == "java.lang.AssertionError"
+                  failure_type = failure.get("type")
+                  print(phase, method, failure_type, detail[:180], flush=True)
+                  assert failure_type in {"java.lang.AssertionError", "org.opentest4j.AssertionFailedError"} or "AssertionError" in detail, (method, failure_type, detail[:240])
                   if method in (pending, provider):
                       assert "expected: 2 but was: 4" in detail, detail
                   elif method == percentage:
