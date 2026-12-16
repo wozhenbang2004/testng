@@ -1,0 +1,461 @@
+name: TestNG 3841 - fork-only regression check
+
+on:
+  push:
+    branches:
+      - ci/testng-3841-a36d7673
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testng-3841-a36d7673
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'wozhenbang2004/testng' &&
+      github.repository_id == '1467104677' &&
+      github.ref == 'refs/heads/ci/testng-3841-a36d7673' &&
+      github.actor == 'wozhenbang2004' &&
+      github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      TZ: UTC
+      BASE: 'ca415757bb1b3f43108e65f3a8fd99dd266042d5'
+      PATCH_SHA: 'a36d7673ed05d7387b28d9dcd5ef7827012a282c74ef2d3883e597c55bacda8f'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the upstream revision, including tags for the changelog tests
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: testng-team/testng
+          ref: 'ca415757bb1b3f43108e65f3a8fd99dd266042d5'
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the Java 11 test runtime
+        id: jdk11
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '11'
+          overwrite-settings: false
+
+      - name: Set up the Java 25 build and test runtime
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          overwrite-settings: false
+
+      - name: Verify the base and toolchain
+        env:
+          JDK11: ${{ steps.jdk11.outputs.path }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE"
+          test -z "$(git status --porcelain)"
+          grep -qx 'jdkBuildVersion=25' gradle.properties
+          grep -qx 'targetJavaVersion=11' gradle.properties
+          grep -q '^JAVA_VERSION="25[."]' "$JAVA_HOME/release"
+          grep -q '^JAVA_VERSION="11[."]' "$JDK11/release"
+          java -version
+          "$JDK11/bin/java" -version
+          printf 'JDK11=%s\n' "$JDK11" >> "$GITHUB_ENV"
+
+      - name: Load and verify the exact patch
+        run: |
+          set -euo pipefail
+          # The payload is a unified diff, encoded to preserve its indentation and blank lines.
+          base64 --decode > "$RUNNER_TEMP/3841.patch" <<'PATCH'
+          ZGlmZiAtLWdpdCBhL0NIQU5HRUxPRy5tZCBiL0NIQU5HRUxPRy5tZAppbmRleCA2NDQxNzdiOWY2
+          MDYwNmRjZGY3ZDM3NmQzODQ3NjQ1YTk4ZjM4ZjZlLi5hOTkzOTBlYzI5NzJiNDIxZDMzZTY5NzNl
+          OThjM2QyZTNkOTI4MjJlIDEwMDY0NAotLS0gYS9DSEFOR0VMT0cubWQKKysrIGIvQ0hBTkdFTE9H
+          Lm1kCkBAIC0xODIsNiArMTgyLDcgQEAgTmV4dCByZWxlYXNlOiA3LjEzLjAuCiAKICMjIyBGaXhl
+          ZAogCistIFtHSVRIVUItMzg0MV0oaHR0cHM6Ly9naXRodWIuY29tL3Rlc3RuZy10ZWFtL3Rlc3Ru
+          Zy9pc3N1ZXMvMzg0MSk6IEEgc2hhcmVkIEpVbml0WE1MUmVwb3J0ZXIgbm8gbG9uZ2VyIHJlcGxh
+          Y2VzIGEgcmVwb3J0IHdoZW4gYSB0ZXN0IGhhcyB0aGUgc2FtZSBuYW1lIGFzIGEgbnVtYmVyZWQg
+          cmVwb3J0LiBGb3IgZXhhbXBsZSwgYWZ0ZXIgdHdvIHJ1bnMgb2YgVCwgYSB0ZXN0IG5hbWVkIFQw
+          IG5vdyBnZXRzIGEgZmlsZSBvZiBpdHMgb3duLiBUaGUgcmVwb3J0ZXIgY2hlY2tzIGVhY2ggZmls
+          ZSBuYW1lIGluIHRoZSBvdXRwdXQgZGlyZWN0b3J5IGluc3RlYWQgb2Ygam9pbmluZyB0aGUgc3Vp
+          dGUgYW5kIHRlc3QgbmFtZXMuCiAtIFtHSVRIVUItMzgzMF0oaHR0cHM6Ly9naXRodWIuY29tL3Rl
+          c3RuZy10ZWFtL3Rlc3RuZy9pc3N1ZXMvMzgzMCk6IFRoZSB0b3RhbCBhbmQgZmFpbGVkIGNvdW50
+          cyBvZiB0ZXN0bmctcmVzdWx0cy54bWwsIGZyb20gWE1MUmVwb3J0ZXIgYW5kIGZyb20gUGVyU3Vp
+          dGVYTUxSZXBvcnRlciwgbm93IGluY2x1ZGUgYSByZXN1bHQgdGhhdCBmYWlsZWQgd2l0aGluIHRo
+          ZSBzdWNjZXNzIHBlcmNlbnRhZ2UgYXMgZmFpbGVkLCBhcyB0aGUgY29uc29sZSBzdW1tYXJ5IGRv
+          ZXMuIEFic3RyYWN0WG1sUmVwb3J0ZXIuY29tcHV0ZUNvdW50Rm9yU3VpdGUgcmVhZCB0aGUgcGFz
+          c2VkLCBmYWlsZWQgYW5kIHNraXBwZWQgdGVzdHMgb2YgZWFjaCBjb250ZXh0IGJ1dCBub3QgZ2V0
+          RmFpbGVkQnV0V2l0aGluU3VjY2Vzc1BlcmNlbnRhZ2VUZXN0cygpLCBzbyBzdWNoIGEgcmVzdWx0
+          IHdhcyBsaXN0ZWQgYXMgYSB0ZXN0LW1ldGhvZCBidXQgbGVmdCBvdXQgb2YgZXZlcnkgY291bnQs
+          IGFuZCB0b3RhbCBkaWQgbm90IG1hdGNoIHRoZSBsaXN0ZWQgcmVzdWx0cwogLSBbR0lUSFVCLTM4
+          MjldKGh0dHBzOi8vZ2l0aHViLmNvbS90ZXN0bmctdGVhbS90ZXN0bmcvaXNzdWVzLzM4MjkpOiBB
+          biB1bmtub3duIGZpbGUgZnJhZ21lbnRhdGlvbiBsZXZlbCBubyBsb25nZXIgc3RvcHMgVGVzdE5H
+          LnJ1bigpIHdpdGggYW4gQXNzZXJ0aW9uRXJyb3IuIFhNTFJlcG9ydGVyQ29uZmlnLnNldEZpbGVG
+          cmFnbWVudGF0aW9uTGV2ZWwoaW50KSBub3cgcmVqZWN0cyBhIGxldmVsIG90aGVyIHRoYW4gMSwg
+          MiBvciAzIHdpdGggYW4gSWxsZWdhbEFyZ3VtZW50RXhjZXB0aW9uLCBzbyB0aGUgY29kZSB0aGF0
+          IHNldHMgdGhlIGxldmVsIGdldHMgdGhlIGVycm9yIGF0IG9uY2UuIEEgbGV2ZWwgZnJvbSB0aGUg
+          LXJlcG9ydGVyIG9wdGlvbiwgc3VjaCBhcyBvcmcudGVzdG5nLnJlcG9ydGVycy5YTUxSZXBvcnRl
+          cjpmaWxlRnJhZ21lbnRhdGlvbkxldmVsPTQsIGlzIGxvZ2dlZCBhcyBhIHdhcm5pbmcsIGFuZCB0
+          aGUgcmVwb3J0ZXIga2VlcHMgdGhlIGRlZmF1bHQgbGV2ZWwgMS4gVGhlIFhNTCByZXBvcnRlciB1
+          c2VkIHRvIHRocm93IHRoZSBBc3NlcnRpb25FcnJvciB3aGVuIGl0IHdyb3RlIHRoZSByZXBvcnQu
+          IFRoZSByZXBvcnRlcnMgYWZ0ZXIgaXQgZGlkIG5vdCBydW4sIGluY2x1ZGluZyB0aGUgb25lIHRo
+          YXQgc2V0cyB0aGUgZXhpdCBjb2RlIChFZHVhcmRvIEFmb25zbykKIC0gW0dJVEhVQi0zODI4XSho
+          dHRwczovL2dpdGh1Yi5jb20vdGVzdG5nLXRlYW0vdGVzdG5nL2lzc3Vlcy8zODI4KSDigJQgYFBl
+          clN1aXRlWE1MUmVwb3J0ZXJgIG5vdyBrZWVwcyB0aGUgc3VpdGUgcmVzdWx0cyBhdCBmaWxlIGZy
+          YWdtZW50YXRpb24gbGV2ZWxzIDIgYW5kIDMuIEF0IGxldmVsIDMsIHRoZSBzdWl0ZSByZXBvcnQg
+          bGlua3MgdG8gZWFjaCB0ZXN0IGZpbGUgKFlhc2ggQ2hhdWhhbikKZGlmZiAtLWdpdCBhL3Rlc3Ru
+          Zy1jb3JlL3NyYy9tYWluL2phdmEvb3JnL3Rlc3RuZy9pbnRlcm5hbC9yZXBvcnRlcnMvUmVwb3J0
+          UGF0aFJlc29sdmVyLmphdmEgYi90ZXN0bmctY29yZS9zcmMvbWFpbi9qYXZhL29yZy90ZXN0bmcv
+          aW50ZXJuYWwvcmVwb3J0ZXJzL1JlcG9ydFBhdGhSZXNvbHZlci5qYXZhCmluZGV4IDY3ODYxM2Uw
+          ZTIyOTljNDg3ODllMjg2MTBmM2ZjNjI1M2M2OWU5YWQuLjMxYTRmNDAzOTdhYTVjYjViOGViNWQx
+          ODVlNTVlZTNjYmQ4ZDU4ZGMgMTAwNjQ0Ci0tLSBhL3Rlc3RuZy1jb3JlL3NyYy9tYWluL2phdmEv
+          b3JnL3Rlc3RuZy9pbnRlcm5hbC9yZXBvcnRlcnMvUmVwb3J0UGF0aFJlc29sdmVyLmphdmEKKysr
+          IGIvdGVzdG5nLWNvcmUvc3JjL21haW4vamF2YS9vcmcvdGVzdG5nL2ludGVybmFsL3JlcG9ydGVy
+          cy9SZXBvcnRQYXRoUmVzb2x2ZXIuamF2YQpAQCAtMTM4LDYgKzEzOCwyMCBAQCBwdWJsaWMgZmlu
+          YWwgY2xhc3MgUmVwb3J0UGF0aFJlc29sdmVyIHsKICAgICB2YWxpZGF0ZURpcmVjdG9yeShQYXRo
+          Lm9mKGRpcmVjdG9yeSkpOwogICB9CiAKKyAgLyoqCisgICAqIENoZWNrcyB0aGUgcmVwb3J0IGRp
+          cmVjdG9yeSBhbmQgcmVzb2x2ZXMgbGlua3MgaW4gaXRzIHBhcmVudHMuIFR3byBwYXRocyB0byB0
+          aGUgc2FtZSBvdXRwdXQKKyAgICogZGlyZWN0b3J5IHRoZW4gZ2l2ZSB0aGUgc2FtZSBuYW1lLCBl
+          dmVuIGJlZm9yZSB0aGUgcmVwb3J0IHdyaXRlciBjcmVhdGVzIHRoZSBkaXJlY3RvcnkuCisgICAq
+          CisgICAqIEBwYXJhbSBkaXJlY3RvcnkgdGhlIHBhdGggb2YgdGhlIHJlcG9ydCBkaXJlY3Rvcnku
+          CisgICAqIEByZXR1cm4gdGhlIGFic29sdXRlIHBhdGggb2YgdGhlIHJlcG9ydCBkaXJlY3Rvcnku
+          CisgICAqIEB0aHJvd3MgVGVzdE5HRXhjZXB0aW9uIHdoZW4gdGhlIGRpcmVjdG9yeSBmYWlscyB7
+          QGxpbmsgI3ZhbGlkYXRlRGlyZWN0b3J5KFN0cmluZyl9IG9yIFRlc3RORworICAgKiAgICAgY2Fu
+          bm90IHJlc29sdmUgdGhlIHBhdGguCisgICAqLworICBwdWJsaWMgc3RhdGljIFBhdGggY2Fub25p
+          Y2FsRGlyZWN0b3J5KFN0cmluZyBkaXJlY3RvcnkpIHsKKyAgICB2YWxpZGF0ZURpcmVjdG9yeShk
+          aXJlY3RvcnkpOworICAgIHJldHVybiBjYW5vbmljYWxSb290KGRpcmVjdG9yeSk7CisgIH0KKwog
+          ICBwcml2YXRlIHN0YXRpYyB2b2lkIHZhbGlkYXRlRGlyZWN0b3J5KFBhdGggZGlyZWN0b3J5KSB7
+          CiAgICAgdHJ5IHsKICAgICAgIEJhc2ljRmlsZUF0dHJpYnV0ZXMgYXR0cmlidXRlcyA9CmRpZmYg
+          LS1naXQgYS90ZXN0bmctY29yZS9zcmMvbWFpbi9qYXZhL29yZy90ZXN0bmcvcmVwb3J0ZXJzL0pV
+          bml0WE1MUmVwb3J0ZXIuamF2YSBiL3Rlc3RuZy1jb3JlL3NyYy9tYWluL2phdmEvb3JnL3Rlc3Ru
+          Zy9yZXBvcnRlcnMvSlVuaXRYTUxSZXBvcnRlci5qYXZhCmluZGV4IDY5NGJjNDA2MzBiOTc2Y2Fi
+          ZTQ0ODU0YzgxNDAxM2I2Zjk1YTNjYTguLmIwMjVjNzIyNzU2NTU5NzllMDkzMmU2YjkzNzkzMDA5
+          MmFjOTYxOTYgMTAwNjQ0Ci0tLSBhL3Rlc3RuZy1jb3JlL3NyYy9tYWluL2phdmEvb3JnL3Rlc3Ru
+          Zy9yZXBvcnRlcnMvSlVuaXRYTUxSZXBvcnRlci5qYXZhCisrKyBiL3Rlc3RuZy1jb3JlL3NyYy9t
+          YWluL2phdmEvb3JnL3Rlc3RuZy9yZXBvcnRlcnMvSlVuaXRYTUxSZXBvcnRlci5qYXZhCkBAIC0y
+          LDYgKzIsNyBAQCBwYWNrYWdlIG9yZy50ZXN0bmcucmVwb3J0ZXJzOwogCiBpbXBvcnQgamF2YS5u
+          ZXQuSW5ldEFkZHJlc3M7CiBpbXBvcnQgamF2YS5uZXQuVW5rbm93bkhvc3RFeGNlcHRpb247Citp
+          bXBvcnQgamF2YS5uaW8uZmlsZS5QYXRoOwogaW1wb3J0IGphdmEudXRpbC5Db2xsZWN0aW9uOwog
+          aW1wb3J0IGphdmEudXRpbC5IYXNoTWFwOwogaW1wb3J0IGphdmEudXRpbC5IYXNoU2V0OwpAQCAt
+          MTEsNyArMTIsNiBAQCBpbXBvcnQgamF2YS51dGlsLlF1ZXVlOwogaW1wb3J0IGphdmEudXRpbC5T
+          ZXQ7CiBpbXBvcnQgamF2YS51dGlsLmNvbmN1cnJlbnQuQ29uY3VycmVudExpbmtlZERlcXVlOwog
+          aW1wb3J0IGphdmEudXRpbC5yZWdleC5QYXR0ZXJuOwotaW1wb3J0IG9yZy5qc3BlY2lmeS5hbm5v
+          dGF0aW9ucy5OdWxsYWJsZTsKIGltcG9ydCBvcmcudGVzdG5nLklUZXN0Q29udGV4dDsKIGltcG9y
+          dCBvcmcudGVzdG5nLklUZXN0TkdNZXRob2Q7CiBpbXBvcnQgb3JnLnRlc3RuZy5JVGVzdFJlc3Vs
+          dDsKQEAgLTU0LDcgKzU0LDcgQEAgcHVibGljIGNsYXNzIEpVbml0WE1MUmVwb3J0ZXIgaW1wbGVt
+          ZW50cyBJUmVzdWx0TGlzdGVuZXIyIHsKICAgcHJpdmF0ZSBpbnQgbV9udW1GYWlsZWQgPSAwOwog
+          ICBwcml2YXRlIFF1ZXVlPElUZXN0UmVzdWx0PiBtX2FsbFRlc3RzID0gbmV3IENvbmN1cnJlbnRM
+          aW5rZWREZXF1ZTw+KCk7CiAgIHByaXZhdGUgUXVldWU8SVRlc3RSZXN1bHQ+IG1fY29uZmlnSXNz
+          dWVzID0gbmV3IENvbmN1cnJlbnRMaW5rZWREZXF1ZTw+KCk7Ci0gIHByaXZhdGUgZmluYWwgTWFw
+          PFN0cmluZywgU3RyaW5nPiBtX2ZpbGVOYW1lTWFwID0gbmV3IEhhc2hNYXA8PigpOworICBwcml2
+          YXRlIGZpbmFsIFNldDxQYXRoPiBtX3JlcG9ydFBhdGhzID0gbmV3IEhhc2hTZXQ8PigpOwogICBw
+          cml2YXRlIGludCBtX2ZpbGVOYW1lSW5jcmVtZW50ZXIgPSAwOwogCiAgIC8qKiBTdG9yZXMgdGhl
+          IHJlc3VsdC4gKi8KQEAgLTE0OSw5ICsxNDksMTAgQEAgcHVibGljIGNsYXNzIEpVbml0WE1MUmVw
+          b3J0ZXIgaW1wbGVtZW50cyBJUmVzdWx0TGlzdGVuZXIyIHsKIAogICAgIGRvY3VtZW50LnBvcCgp
+          OwogICAgIHRyeSB7Ci0gICAgICBSZXBvcnRQYXRoUmVzb2x2ZXIudmFsaWRhdGVEaXJlY3Rvcnko
+          Y29udGV4dC5nZXRPdXRwdXREaXJlY3RvcnkoKSk7CisgICAgICBTdHJpbmcgb3V0cHV0ID0gY29u
+          dGV4dC5nZXRPdXRwdXREaXJlY3RvcnkoKTsKKyAgICAgIFBhdGggZGlyZWN0b3J5ID0gUmVwb3J0
+          UGF0aFJlc29sdmVyLmNhbm9uaWNhbERpcmVjdG9yeShvdXRwdXQpOwogICAgICAgVXRpbHMud3Jp
+          dGVVdGY4RmlsZSgKLSAgICAgICAgICBjb250ZXh0LmdldE91dHB1dERpcmVjdG9yeSgpLCBnZW5l
+          cmF0ZUZpbGVOYW1lKGNvbnRleHQpICsgIi54bWwiLCBkb2N1bWVudC50b1hNTCgpKTsKKyAgICAg
+          ICAgICBvdXRwdXQsIGdlbmVyYXRlRmlsZU5hbWUoZGlyZWN0b3J5LCBjb250ZXh0LmdldE5hbWUo
+          KSkgKyAiLnhtbCIsIGRvY3VtZW50LnRvWE1MKCkpOwogICAgIH0gY2F0Y2ggKFJ1bnRpbWVFeGNl
+          cHRpb24gfCBFcnJvciByZXBvcnRGYWlsZWQpIHsKICAgICAgIC8vIFRoaXMgY2xhc3MgaXMgYSBs
+          aXN0ZW5lciwgbm90IGFuIElSZXBvcnRlci4gVGVzdE5HIGNhdGNoZXMgdGhlIGV4Y2VwdGlvbnMg
+          b2YgZWFjaAogICAgICAgLy8gSVJlcG9ydGVyLCBidXQgVGVzdFJ1bm5lciBkb2VzIG5vdCBjYXRj
+          aCBhbiBleGNlcHRpb24gZnJvbSBvbkZpbmlzaC4gU28gYW4gZXhjZXB0aW9uIGhlcmUKQEAgLTI5
+          NywzMCArMjk4LDE5IEBAIHB1YmxpYyBjbGFzcyBKVW5pdFhNTFJlcG9ydGVyIGltcGxlbWVudHMg
+          SVJlc3VsdExpc3RlbmVyMiB7CiAgIH0KIAogICAvKioKLSAgICogUmV0dXJucyB0aGUgZmlsZSBu
+          YW1lIG9mIHRoZSByZXBvcnQgb2YgYSB0ZXN0LCB3aXRob3V0IHRoZSBleHRlbnNpb24uIFRoZSBr
+          ZXkgaXMgdGhlIHN1aXRlIG5hbWUKLSAgICogam9pbmVkIHRvIHRoZSB0ZXN0IG5hbWUsIHdpdGgg
+          bm90aGluZyBiZXR3ZWVuIHRoZW0uIFNvIHR3byBkaWZmZXJlbnQgcGFpcnMgb2YgbmFtZXMgY2Fu
+          IGdpdmUKLSAgICogdGhlIHNhbWUga2V5LiBUaGUgZmlyc3QgdGltZSBmb3IgYSBrZXksIHRoZSBm
+          aWxlIG5hbWUgaXMgdGhlIHRlc3QgbmFtZS4gQWZ0ZXIgdGhhdCwgYSBudW1iZXIKLSAgICogZnJv
+          bSB7QGNvZGUgbV9maWxlTmFtZUluY3JlbWVudGVyfSBmb2xsb3dzIHRoZSB0ZXN0IG5hbWUuCisg
+          ICAqIFJlc2VydmVzIGEgZmlsZSBuYW1lIGZvciB0aGlzIHJlcG9ydCBpbiBpdHMgb3V0cHV0IGRp
+          cmVjdG9yeS4gQSBudW1iZXJlZCBuYW1lIGNhbiBpdHNlbGYgYmUgdGhlCisgICAqIG5hbWUgb2Yg
+          YSB0ZXN0LCBzbyB0aGlzIGxpc3RlbmVyIGNoZWNrcyBldmVyeSBuYW1lIGl0IHRyaWVzLiBBIG5l
+          dyBsaXN0ZW5lciBzdGFydHMgYWdhaW4gYW5kCisgICAqIGNhbiByZXBsYWNlIHJlcG9ydHMgZnJv
+          bSBhbiBlYXJsaWVyIHJ1bi4KICAgICoKLSAgICogPHA+VGhlIG5hbWVzIGFyZSBub3QgYWx3YXlz
+          IHVuaXF1ZSAoR0lUSFVCLTM4NDEpLiBXaGVuIHR3byByZXBvcnRzIGdldCB0aGUgc2FtZSBuYW1l
+          LCB0aGUgbGF0ZXIKLSAgICogcmVwb3J0IHJlcGxhY2VzIHRoZSBlYXJsaWVyIG9uZS4gRm9yIGV4
+          YW1wbGUsIHRoZSBzZWNvbmQgcmVwb3J0IG9mIGEgdGVzdCBuYW1lZCB7QGNvZGUgVH0gY2FuCi0g
+          ICAqIGdldCB0aGUgbmFtZSB7QGNvZGUgVDB9LCB3aGljaCBpcyBhbHNvIHRoZSBuYW1lIG9mIHRo
+          ZSByZXBvcnQgb2YgYSB0ZXN0IG5hbWVkIHtAY29kZSBUMH0uIEEgbmV3Ci0gICAqIGluc3RhbmNl
+          IG9mIHRoaXMgbGlzdGVuZXIgc3RhcnRzIHRoZSBuYW1lcyBhZ2Fpbiwgc28gaXRzIHJlcG9ydHMg
+          Y2FuIHJlcGxhY2UgdGhvc2Ugb2YgYW4KLSAgICogZWFybGllciBydW4uCi0gICAqCi0gICAqIEBw
+          YXJhbSBjb250ZXh0IHRoZSBjb250ZXh0IG9mIHRoZSB0ZXN0LgotICAgKiBAcmV0dXJuIHRoZSBm
+          aWxlIG5hbWUsIGFmdGVyIHtAbGluayBSZXBvcnRQYXRoUmVzb2x2ZXIjY29tcG9uZW50fSBtYWtl
+          cyBpdCBzYWZlLgorICAgKiBAcGFyYW0gZGlyZWN0b3J5IHRoZSByZXBvcnQgZGlyZWN0b3J5Lgor
+          ICAgKiBAcGFyYW0gbmFtZSB0aGUgbmFtZSBvZiB0aGUgdGVzdC4KKyAgICogQHJldHVybiB0aGUg
+          ZmlsZSBuYW1lIHdpdGhvdXQgdGhlIGV4dGVuc2lvbi4KICAgICovCi0gIHByaXZhdGUgQE51bGxh
+          YmxlIFN0cmluZyBnZW5lcmF0ZUZpbGVOYW1lKElUZXN0Q29udGV4dCBjb250ZXh0KSB7Ci0gICAg
+          U3RyaW5nIGZpbGVOYW1lOwotICAgIFN0cmluZyBrZXlUb1NlYXJjaCA9IGNvbnRleHQuZ2V0U3Vp
+          dGUoKS5nZXROYW1lKCkgKyBjb250ZXh0LmdldE5hbWUoKTsKLSAgICBpZiAobV9maWxlTmFtZU1h
+          cC5nZXQoa2V5VG9TZWFyY2gpID09IG51bGwpIHsKLSAgICAgIGZpbGVOYW1lID0gY29udGV4dC5n
+          ZXROYW1lKCk7Ci0gICAgfSBlbHNlIHsKLSAgICAgIGZpbGVOYW1lID0gY29udGV4dC5nZXROYW1l
+          KCkgKyBtX2ZpbGVOYW1lSW5jcmVtZW50ZXIrKzsKKyAgcHJpdmF0ZSBzeW5jaHJvbml6ZWQgU3Ry
+          aW5nIGdlbmVyYXRlRmlsZU5hbWUoUGF0aCBkaXJlY3RvcnksIFN0cmluZyBuYW1lKSB7CisgICAg
+          U3RyaW5nIGZpbGVOYW1lID0gUmVwb3J0UGF0aFJlc29sdmVyLmNvbXBvbmVudChuYW1lKTsKKyAg
+          ICB3aGlsZSAoIW1fcmVwb3J0UGF0aHMuYWRkKGRpcmVjdG9yeS5yZXNvbHZlKGZpbGVOYW1lKSkp
+          IHsKKyAgICAgIGZpbGVOYW1lID0gUmVwb3J0UGF0aFJlc29sdmVyLmNvbXBvbmVudChuYW1lICsg
+          bV9maWxlTmFtZUluY3JlbWVudGVyKyspOwogICAgIH0KLQotICAgIG1fZmlsZU5hbWVNYXAucHV0
+          KGtleVRvU2VhcmNoLCBmaWxlTmFtZSk7Ci0gICAgcmV0dXJuIFJlcG9ydFBhdGhSZXNvbHZlci5j
+          b21wb25lbnQoZmlsZU5hbWUpOworICAgIHJldHVybiBmaWxlTmFtZTsKICAgfQogfQpkaWZmIC0t
+          Z2l0IGEvdGVzdG5nLWNvcmUvc3JjL3Rlc3QvcmVzb3VyY2VzL3Rlc3RuZy54bWwgYi90ZXN0bmct
+          Y29yZS9zcmMvdGVzdC9yZXNvdXJjZXMvdGVzdG5nLnhtbAppbmRleCA4NTg5ODUxZGY0ZDQ2ZTkz
+          MzIxMTE2MGYyODIyNjRkMTRiZTg0MDgyLi5jYTYzMmZiNjQwMTEzMjNhZjZjNzdmOWE1YmRmOTlj
+          ZTNlMDIyMTYyIDEwMDY0NAotLS0gYS90ZXN0bmctY29yZS9zcmMvdGVzdC9yZXNvdXJjZXMvdGVz
+          dG5nLnhtbAorKysgYi90ZXN0bmctY29yZS9zcmMvdGVzdC9yZXNvdXJjZXMvdGVzdG5nLnhtbApA
+          QCAtODQ3LDYgKzg0Nyw3IEBACiAgICAgICA8Y2xhc3MgbmFtZT0ib3JnLnRlc3RuZy5yZXBvcnRl
+          cnMuWG1sQ2hhckZpbHRlcmluZ1dyaXRlclRlc3QiIC8+CiAgICAgICA8Y2xhc3MgbmFtZT0ib3Jn
+          LnRlc3RuZy5yZXBvcnRlcnMuRmlsZVN0cmluZ0J1ZmZlclRlc3QiIC8+CiAgICAgICA8Y2xhc3Mg
+          bmFtZT0ib3JnLnRlc3RuZy5yZXBvcnRlcnMuSlVuaXRYTUxSZXBvcnRlclRlc3QiIC8+CisgICAg
+          ICA8Y2xhc3MgbmFtZT0ib3JnLnRlc3RuZy5yZXBvcnRlcnMuSlVuaXRYTUxSZXBvcnRlckZpbGVO
+          YW1lVGVzdCIgLz4KICAgICAgIDxjbGFzcyBuYW1lPSJvcmcudGVzdG5nLnJlcG9ydGVycy5KVW5p
+          dFJlcG9ydFRpbWVzdGFtcFRlc3QiIC8+CiAgICAgICA8Y2xhc3MgbmFtZT0ib3JnLnRlc3RuZy5y
+          ZXBvcnRlcnMuSlVuaXRSZXBvcnRUaW1lVGVzdCIgLz4KICAgICAgIDxjbGFzcyBuYW1lPSJvcmcu
+          dGVzdG5nLmludGVybmFsLnJlcG9ydGVycy5QYXJhbWV0ZXJWYWx1ZVRlc3QiIC8+CmRpZmYgLS1n
+          aXQgYS90ZXN0bmctY29yZS9zcmMvdGVzdC9qYXZhL29yZy90ZXN0bmcvcmVwb3J0ZXJzL0pVbml0
+          WE1MUmVwb3J0ZXJGaWxlTmFtZVRlc3QuamF2YSBiL3Rlc3RuZy1jb3JlL3NyYy90ZXN0L2phdmEv
+          b3JnL3Rlc3RuZy9yZXBvcnRlcnMvSlVuaXRYTUxSZXBvcnRlckZpbGVOYW1lVGVzdC5qYXZhCm5l
+          dyBmaWxlIG1vZGUgMTAwNjQ0CmluZGV4IDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAw
+          MDAwMDAwMDAuLjZjMmY5Y2E3NWE0NTRjN2Q3Y2ZhZTlmZmRkZTJmYjNhMTM5YWI4N2YKLS0tIC9k
+          ZXYvbnVsbAorKysgYi90ZXN0bmctY29yZS9zcmMvdGVzdC9qYXZhL29yZy90ZXN0bmcvcmVwb3J0
+          ZXJzL0pVbml0WE1MUmVwb3J0ZXJGaWxlTmFtZVRlc3QuamF2YQpAQCAtMCwwICsxLDEwNyBAQAor
+          cGFja2FnZSBvcmcudGVzdG5nLnJlcG9ydGVyczsKKworaW1wb3J0IHN0YXRpYyBvcmcuYXNzZXJ0
+          ai5jb3JlLmFwaS5Bc3NlcnRpb25zLmFzc2VydFRoYXQ7CisKK2ltcG9ydCBqYXZhLmlvLklPRXhj
+          ZXB0aW9uOworaW1wb3J0IGphdmEuaW8uSW5wdXRTdHJlYW07CitpbXBvcnQgamF2YS5uaW8uZmls
+          ZS5EaXJlY3RvcnlTdHJlYW07CitpbXBvcnQgamF2YS5uaW8uZmlsZS5GaWxlU3lzdGVtRXhjZXB0
+          aW9uOworaW1wb3J0IGphdmEubmlvLmZpbGUuRmlsZXM7CitpbXBvcnQgamF2YS5uaW8uZmlsZS5Q
+          YXRoOworaW1wb3J0IGphdmEudXRpbC5BcnJheUxpc3Q7CitpbXBvcnQgamF2YS51dGlsLkxpc3Q7
+          CitpbXBvcnQgb3JnLnRlc3RuZy5Ta2lwRXhjZXB0aW9uOworaW1wb3J0IG9yZy50ZXN0bmcuVGVz
+          dE5HOworaW1wb3J0IG9yZy50ZXN0bmcuYW5ub3RhdGlvbnMuRGF0YVByb3ZpZGVyOworaW1wb3J0
+          IG9yZy50ZXN0bmcuYW5ub3RhdGlvbnMuVGVzdDsKK2ltcG9ydCBvcmcudGVzdG5nLnhtbC5YbWxD
+          bGFzczsKK2ltcG9ydCBvcmcudGVzdG5nLnhtbC5YbWxTdWl0ZTsKK2ltcG9ydCBvcmcudGVzdG5n
+          LnhtbC5YbWxUZXN0OworaW1wb3J0IHRlc3QuVGVzdEhlbHBlcjsKK2ltcG9ydCB0ZXN0Lmp1bml0
+          cmVwb3J0cy5UZXN0c3VpdGVYbWxQYXJzZXI7CitpbXBvcnQgdGVzdC5zaW1wbGUuU2ltcGxlU2Ft
+          cGxlOworCisvKiogVGhlIGZpbGVzIGEgc2hhcmVkIEpVbml0IFhNTCBsaXN0ZW5lciB3cml0ZXMg
+          YWNyb3NzIHJ1bnMuICovCitwdWJsaWMgY2xhc3MgSlVuaXRYTUxSZXBvcnRlckZpbGVOYW1lVGVz
+          dCB7CisKKyAgQERhdGFQcm92aWRlcgorICBwdWJsaWMgT2JqZWN0W11bXSBydW5zKCkgeworICAg
+          IHJldHVybiBuZXcgT2JqZWN0W11bXSB7CisgICAgICB7bmV3IFN0cmluZ1tdIHsiVCJ9LCBuZXcg
+          U3RyaW5nW10geyJUIiwgIlQwIn0sICJUIn0sCisgICAgICB7bmV3IFN0cmluZ1tdIHsiVCIsICJU
+          MCJ9LCBuZXcgU3RyaW5nW10geyJUIn0sICJUMCJ9CisgICAgfTsKKyAgfQorCisgIEBUZXN0KGRh
+          dGFQcm92aWRlciA9ICJydW5zIikKKyAgcHVibGljIHZvaWQgZWFjaFJlcG9ydEtlZXBzSXRzRmls
+          ZVdoZW5BTnVtYmVyZWROYW1lTWF0Y2hlc0FUZXN0TmFtZSgKKyAgICAgIFN0cmluZ1tdIGZpcnN0
+          LCBTdHJpbmdbXSBzZWNvbmQsIFN0cmluZyBvd25lck9mVDApIHRocm93cyBJT0V4Y2VwdGlvbiB7
+          CisgICAgUGF0aCBvdXRwdXQgPSBUZXN0SGVscGVyLmNyZWF0ZVJhbmRvbURpcmVjdG9yeSgpOwor
+          ICAgIEpVbml0WE1MUmVwb3J0ZXIgcmVwb3J0ZXIgPSBuZXcgSlVuaXRYTUxSZXBvcnRlcigpOwor
+          ICAgIHJ1bihyZXBvcnRlciwgb3V0cHV0LCAiUyIsIGZpcnN0KTsKKyAgICBydW4ocmVwb3J0ZXIs
+          IG91dHB1dCwgIlMiLCBzZWNvbmQpOworCisgICAgUGF0aCBzdWl0ZSA9IG91dHB1dC5yZXNvbHZl
+          KCJTIik7CisgICAgYXNzZXJ0VGhhdChyZXBvcnROYW1lKHN1aXRlLnJlc29sdmUoIlQueG1sIikp
+          KS5pc0VxdWFsVG8oIlQiKTsKKyAgICBhc3NlcnRUaGF0KHJlcG9ydE5hbWUoc3VpdGUucmVzb2x2
+          ZSgiVDAueG1sIikpKS5pc0VxdWFsVG8ob3duZXJPZlQwKTsKKyAgICBMaXN0PFN0cmluZz4gbmFt
+          ZXMgPSBuZXcgQXJyYXlMaXN0PD4oKTsKKyAgICB0cnkgKERpcmVjdG9yeVN0cmVhbTxQYXRoPiBm
+          aWxlcyA9IEZpbGVzLm5ld0RpcmVjdG9yeVN0cmVhbShzdWl0ZSwgIioueG1sIikpIHsKKyAgICAg
+          IGZvciAoUGF0aCBmaWxlIDogZmlsZXMpIHsKKyAgICAgICAgbmFtZXMuYWRkKHJlcG9ydE5hbWUo
+          ZmlsZSkpOworICAgICAgfQorICAgIH0KKyAgICBhc3NlcnRUaGF0KG5hbWVzKS5jb250YWluc0V4
+          YWN0bHlJbkFueU9yZGVyKCJUIiwgIlQiLCAiVDAiKTsKKyAgfQorCisgIEBUZXN0CisgIHB1Ymxp
+          YyB2b2lkIHN1aXRlQW5kVGVzdE5hbWVzVGhhdEpvaW5Ub1RoZVNhbWVTdHJpbmdLZWVwVGhlaXJG
+          aWxlTmFtZXMoKSB0aHJvd3MgSU9FeGNlcHRpb24geworICAgIFBhdGggb3V0cHV0ID0gVGVzdEhl
+          bHBlci5jcmVhdGVSYW5kb21EaXJlY3RvcnkoKTsKKyAgICBKVW5pdFhNTFJlcG9ydGVyIHJlcG9y
+          dGVyID0gbmV3IEpVbml0WE1MUmVwb3J0ZXIoKTsKKyAgICBydW4ocmVwb3J0ZXIsIG91dHB1dCwg
+          ImFiIiwgImMiKTsKKyAgICBydW4ocmVwb3J0ZXIsIG91dHB1dCwgImEiLCAiYmMiLCAiYyIpOwor
+          CisgICAgYXNzZXJ0VGhhdChyZXBvcnROYW1lKG91dHB1dC5yZXNvbHZlKCJhYi9jLnhtbCIpKSku
+          aXNFcXVhbFRvKCJjIik7CisgICAgYXNzZXJ0VGhhdChyZXBvcnROYW1lKG91dHB1dC5yZXNvbHZl
+          KCJhL2JjLnhtbCIpKSkuaXNFcXVhbFRvKCJiYyIpOworICAgIGFzc2VydFRoYXQocmVwb3J0TmFt
+          ZShvdXRwdXQucmVzb2x2ZSgiYS9jLnhtbCIpKSkuaXNFcXVhbFRvKCJjIik7CisgIH0KKworICBA
+          VGVzdAorICBwdWJsaWMgdm9pZCB0d29QYXRoc1RvVGhlU2FtZU91dHB1dERpcmVjdG9yeVNoYXJl
+          VGhlRmlsZU5hbWVzKCkgdGhyb3dzIElPRXhjZXB0aW9uIHsKKyAgICBQYXRoIHJvb3QgPSBUZXN0
+          SGVscGVyLmNyZWF0ZVJhbmRvbURpcmVjdG9yeSgpOworICAgIFBhdGggb3V0cHV0ID0gRmlsZXMu
+          Y3JlYXRlRGlyZWN0b3J5KHJvb3QucmVzb2x2ZSgib3V0cHV0IikpOworICAgIFBhdGggYWxpYXM7
+          CisgICAgdHJ5IHsKKyAgICAgIGFsaWFzID0gRmlsZXMuY3JlYXRlU3ltYm9saWNMaW5rKHJvb3Qu
+          cmVzb2x2ZSgiYWxpYXMiKSwgb3V0cHV0KTsKKyAgICB9IGNhdGNoIChGaWxlU3lzdGVtRXhjZXB0
+          aW9uIHwgVW5zdXBwb3J0ZWRPcGVyYXRpb25FeGNlcHRpb24gZSkgeworICAgICAgdGhyb3cgbmV3
+          IFNraXBFeGNlcHRpb24oIkNhbm5vdCBjcmVhdGUgYSBzeW1ib2xpYyBsaW5rIHRvIHRoZSBvdXRw
+          dXQgZGlyZWN0b3J5IiwgZSk7CisgICAgfQorICAgIEpVbml0WE1MUmVwb3J0ZXIgcmVwb3J0ZXIg
+          PSBuZXcgSlVuaXRYTUxSZXBvcnRlcigpOworICAgIHJ1bihyZXBvcnRlciwgb3V0cHV0LCAiUyIs
+          ICJUIik7CisgICAgcnVuKHJlcG9ydGVyLCBhbGlhcywgIlMiLCAiVCIpOworCisgICAgYXNzZXJ0
+          VGhhdChyZXBvcnROYW1lKG91dHB1dC5yZXNvbHZlKCJTL1QueG1sIikpKS5pc0VxdWFsVG8oIlQi
+          KTsKKyAgICBhc3NlcnRUaGF0KHJlcG9ydE5hbWUob3V0cHV0LnJlc29sdmUoIlMvVDAueG1sIikp
+          KS5pc0VxdWFsVG8oIlQiKTsKKyAgfQorCisgIHByaXZhdGUgc3RhdGljIHZvaWQgcnVuKAorICAg
+          ICAgSlVuaXRYTUxSZXBvcnRlciByZXBvcnRlciwgUGF0aCBvdXRwdXQsIFN0cmluZyBzdWl0ZU5h
+          bWUsIFN0cmluZy4uLiB0ZXN0TmFtZXMpIHsKKyAgICBYbWxTdWl0ZSBzdWl0ZSA9IG5ldyBYbWxT
+          dWl0ZSgpOworICAgIHN1aXRlLnNldE5hbWUoc3VpdGVOYW1lKTsKKyAgICBmb3IgKFN0cmluZyBu
+          YW1lIDogdGVzdE5hbWVzKSB7CisgICAgICBYbWxUZXN0IHRlc3QgPSBuZXcgWG1sVGVzdChzdWl0
+          ZSk7CisgICAgICB0ZXN0LnNldE5hbWUobmFtZSk7CisgICAgICB0ZXN0LnNldFhtbENsYXNzZXMo
+          TGlzdC5vZihuZXcgWG1sQ2xhc3MoU2ltcGxlU2FtcGxlLmNsYXNzKSkpOworICAgIH0KKyAgICBU
+          ZXN0TkcgdGVzdG5nID0gbmV3IFRlc3RORyhmYWxzZSk7CisgICAgdGVzdG5nLnNldE91dHB1dERp
+          cmVjdG9yeShvdXRwdXQudG9TdHJpbmcoKSk7CisgICAgdGVzdG5nLnNldFhtbFN1aXRlcyhMaXN0
+          Lm9mKHN1aXRlKSk7CisgICAgdGVzdG5nLmFkZExpc3RlbmVyKHJlcG9ydGVyKTsKKyAgICB0ZXN0
+          bmcucnVuKCk7CisgICAgYXNzZXJ0VGhhdCh0ZXN0bmcuZ2V0U3RhdHVzKCkpLmlzWmVybygpOwor
+          ICB9CisKKyAgcHJpdmF0ZSBzdGF0aWMgU3RyaW5nIHJlcG9ydE5hbWUoUGF0aCByZXBvcnQpIHRo
+          cm93cyBJT0V4Y2VwdGlvbiB7CisgICAgdHJ5IChJbnB1dFN0cmVhbSBpbnB1dCA9IEZpbGVzLm5l
+          d0lucHV0U3RyZWFtKHJlcG9ydCkpIHsKKyAgICAgIHJldHVybiBuZXcgVGVzdHN1aXRlWG1sUGFy
+          c2VyKCkucGFyc2UocmVwb3J0LnRvU3RyaW5nKCksIGlucHV0LCBmYWxzZSkuZ2V0TmFtZSgpOwor
+          ICAgIH0KKyAgfQorfQo=
+          PATCH
+          printf '%s  %s\n' "$PATCH_SHA" "$RUNNER_TEMP/3841.patch" | sha256sum -c -
+          git apply --check --whitespace=error "$RUNNER_TEMP/3841.patch"
+          git apply --stat "$RUNNER_TEMP/3841.patch"
+
+      - name: Write the local test evidence checks
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/verify.py" <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import re
+          import sys
+          from xml.etree import ElementTree as XML
+
+          phase = sys.argv[1]
+          assert phase in ("red", "green25", "green11", "full")
+          results = Path("testng-core/build/test-results/test")
+          new = "org.testng.reporters.JUnitXMLReporterFileNameTest"
+          control = "org.testng.reporters.JUnitXMLReporterTest"
+          expected = {results / ("TEST-" + name + ".xml") for name in (new, control)}
+          assert expected.issubset(set(results.glob("TEST-*.xml"))), "Missing focused result XML"
+          if phase != "full":
+              assert set(results.glob("TEST-*.xml")) == expected, "Unexpected focused results"
+          runs = Counter()
+          for report in sorted(expected):
+              suite = XML.parse(report).getroot()
+              cases = suite.findall("testcase")
+              assert len(cases) == int(suite.attrib["tests"]) > 0, report
+              assert int(suite.attrib["errors"]) == int(suite.get("skipped", "0")) == 0, report
+              assert int(suite.attrib["failures"]) == sum(t.find("failure") is not None for t in cases)
+              for case in cases:
+                  assert case.find("skipped") is None and case.find("error") is None, case.attrib
+                  name = re.split(r"[\[(]", case.attrib["name"], maxsplit=1)[0]
+                  failure = case.find("failure")
+                  detail = "" if failure is None else " ".join(
+                      (failure.get("message", "") + " " + (failure.text or "")).split())
+                  if name == "anErrorWhileProducingTheReportIsReportedAndNotRaised":
+                      key = "original"
+                  elif name == "twoPathsToTheSameOutputDirectoryShareTheFileNames":
+                      key = "alias"
+                  elif name == "suiteAndTestNamesThatJoinToTheSameStringKeepTheirFileNames":
+                      key = "pair"
+                      if phase == "red":
+                          assert "NoSuchFileException" in detail and "a/bc.xml" in detail, detail
+                  elif name == "eachReportKeepsItsFileWhenANumberedNameMatchesATestName":
+                      key = "collision"
+                      if phase == "red":
+                          if 'expected: "T" but was: "T0"' in detail:
+                              key = "natural-second"
+                          elif 'expected: "T0" but was: "T"' in detail:
+                              key = "numbered-second"
+                          else:
+                              raise AssertionError(detail)
+                  else:
+                      raise AssertionError(name)
+                  assert case.attrib["classname"] == (control if key == "original" else new)
+                  expect_failure = phase == "red" and key not in ("original", "alias")
+                  assert (failure is not None) == expect_failure, (phase, key, detail)
+                  runs[key] += 1
+                  print(phase, key, "expected failure" if expect_failure else "passed", detail[:150])
+          copies = runs["original"]
+          assert copies > 0
+          required = Counter(original=copies, alias=copies, pair=copies)
+          if phase == "red":
+              required.update({"natural-second": copies, "numbered-second": copies})
+          else:
+              required.update(collision=2 * copies)
+          assert runs == required, (runs, required)
+          print(phase, "verified counts:", dict(runs))
+          if phase == "full":
+              for task in ("test", "memoryTest"):
+                  assert list(Path("testng-core/build/test-results", task).glob("TEST-*.xml")), task
+                  reports = list(Path(".").glob("*/build/test-results/" + task + "/TEST-*.xml"))
+                  total = 0
+                  for path in reports:
+                      suite = XML.parse(path).getroot()
+                      assert int(suite.attrib["errors"]) == int(suite.attrib["failures"]) == 0, path
+                      total += int(suite.attrib["tests"])
+                  assert total > 0, task
+                  print(task, "fresh XML files:", len(reports), "errors=0 failures=0")
+          PY
+          cat > "$RUNNER_TEMP/check.sh" <<'BASH'
+          set -euo pipefail
+          gradle() {
+            env -u CI ./gradlew --console=plain --no-build-cache --no-scan --no-daemon \
+              --no-parallel '-Dorg.gradle.jvmargs=-Xmx3g -XX:ActiveProcessorCount=2' \
+              -PjdkBuildVersion=25 -PtargetJavaVersion=11 \
+              -Porg.gradle.java.installations.auto-download=false \
+              "-Porg.gradle.java.installations.paths=$JAVA_HOME,$JDK11" "$@"
+          }
+          focused() {
+            gradle --rerun-tasks "-PjdkTestVersion=$1" :testng-core:test \
+              --tests org.testng.reporters.JUnitXMLReporterFileNameTest \
+              --tests org.testng.reporters.JUnitXMLReporterTest
+          }
+          verify() {
+            python3 -I "$RUNNER_TEMP/verify.py" "$1" | tee -a "$GITHUB_STEP_SUMMARY"
+            mv testng-core/build/test-results/test "$RUNNER_TEMP/results-$1"
+          }
+          BASH
+
+      - name: Require both overwrite failures and the joined-name failure on the unmodified reporter
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          git apply --index --whitespace=error --include='testng-core/src/test/*' "$RUNNER_TEMP/3841.patch"
+          test "$(git diff --cached --name-only | wc -l)" = 2
+          git diff --quiet "$BASE" -- testng-core/src/main
+          test ! -e testng-core/build/test-results/test
+          code=0
+          focused 25 > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
+          tail -n 60 "$RUNNER_TEMP/red.log"
+          test "$code" = 1
+          grep -Fq "Execution failed for task ':testng-core:test'." "$RUNNER_TEMP/red.log"
+          verify red
+
+      - name: Apply the implementation and check the same tests on Java 25 and Java 11
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          git apply --index --whitespace=error --exclude='testng-core/src/test/*' "$RUNNER_TEMP/3841.patch"
+          git diff --cached --check
+          git diff --exit-code
+          test "$(git diff --cached --name-only | wc -l)" = 5
+          git apply --reverse --check "$RUNNER_TEMP/3841.patch"
+          for version in 25 11; do
+            test ! -e testng-core/build/test-results/test
+            focused "$version"
+            verify "green$version"
+          done
+
+      - name: Run a fresh Gradle build including the ordinary and memory suites
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          test ! -e testng-core/build/test-results/test
+          test ! -e testng-core/build/test-results/memoryTest
+          gradle --rerun-tasks -PjdkTestVersion=25 build | tee "$RUNNER_TEMP/build.log"
+          grep -q '^BUILD SUCCESSFUL' "$RUNNER_TEMP/build.log"
+          python3 -I "$RUNNER_TEMP/verify.py" full | tee -a "$GITHUB_STEP_SUMMARY"
+          javap -verbose testng-core/build/classes/java/main/org/testng/reporters/JUnitXMLReporter.class \
+            > "$RUNNER_TEMP/bytecode.txt"
+          grep -F 'major version: 55' "$RUNNER_TEMP/bytecode.txt"
+          git diff --exit-code
+
+      - name: Check the changelog, formatting and changed prose
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          scripts/test/changelog-convert-test.sh
+          gradle autostyleApply
+          git diff --exit-code
+          gradle autostyleCheck writingStyleCheckChanges "-PwritingStyleSince=$BASE" -PfailOnWritingStyle=true
+
+      - name: Check the rewrite recipes and API compatibility
+        run: |
+          source "$RUNNER_TEMP/check.sh"
+          gradle rewriteDryRun -PfailOnRewriteDryRun=true -PskipErrorProne=true -x compileTestJava -x compileTestKotlin
+          gradle :testng:japicmp -PskipErrorProne=true
+          git diff --exit-code
+          git apply --reverse --check "$RUNNER_TEMP/3841.patch"
+          printf 'Verified revision %s and patch %s\n' "$BASE" "$PATCH_SHA" >> "$GITHUB_STEP_SUMMARY"
