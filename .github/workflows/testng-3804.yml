@@ -572,6 +572,9 @@ jobs:
           code=0
           focused 25 > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
           tail -n 60 "$RUNNER_TEMP/red.log"
+          if ! grep -Fq "Execution failed for task ':testng-core:test'." "$RUNNER_TEMP/red.log"; then
+            grep -inE -m 12 -C 4 'error:|compilation failed|compileTestJava FAILED' "$RUNNER_TEMP/red.log" || :
+          fi
           test "$code" = 1
           grep -Fq "Execution failed for task ':testng-core:test'." "$RUNNER_TEMP/red.log"
           verify red
