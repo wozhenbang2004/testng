@@ -2,6 +2,7 @@ package org.testng.reporters;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.file.Path;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -11,7 +12,6 @@ import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.Nullable;
 import org.testng.ITestContext;
 import org.testng.ITestNGMethod;
 import org.testng.ITestResult;
@@ -54,7 +54,7 @@ public class JUnitXMLReporter implements IResultListener2 {
   private int m_numFailed = 0;
   private Queue<ITestResult> m_allTests = new ConcurrentLinkedDeque<>();
   private Queue<ITestResult> m_configIssues = new ConcurrentLinkedDeque<>();
-  private final Map<String, String> m_fileNameMap = new HashMap<>();
+  private final Set<Path> m_reportPaths = new HashSet<>();
   private int m_fileNameIncrementer = 0;
 
   /** Stores the result. */
@@ -149,9 +149,10 @@ public class JUnitXMLReporter implements IResultListener2 {
 
     document.pop();
     try {
-      ReportPathResolver.validateDirectory(context.getOutputDirectory());
+      String output = context.getOutputDirectory();
+      Path directory = ReportPathResolver.canonicalDirectory(output);
       Utils.writeUtf8File(
-          context.getOutputDirectory(), generateFileName(context) + ".xml", document.toXML());
+          output, generateFileName(directory, context.getName()) + ".xml", document.toXML());
     } catch (RuntimeException | Error reportFailed) {
       // This class is a listener, not an IReporter. TestNG catches the exceptions of each
       // IReporter, but TestRunner does not catch an exception from onFinish. So an exception here
@@ -297,30 +298,19 @@ public class JUnitXMLReporter implements IResultListener2 {
   }
 
   /**
-   * Returns the file name of the report of a test, without the extension. The key is the suite name
-   * joined to the test name, with nothing between them. So two different pairs of names can give
-   * the same key. The first time for a key, the file name is the test name. After that, a number
-   * from {@code m_fileNameIncrementer} follows the test name.
+   * Reserves a file name for this report in its output directory. A numbered name can itself be the
+   * name of a test, so this listener checks every name it tries. A new listener starts again and
+   * can replace reports from an earlier run.
    *
-   * <p>The names are not always unique (GITHUB-3841). When two reports get the same name, the later
-   * report replaces the earlier one. For example, the second report of a test named {@code T} can
-   * get the name {@code T0}, which is also the name of the report of a test named {@code T0}. A new
-   * instance of this listener starts the names again, so its reports can replace those of an
-   * earlier run.
-   *
-   * @param context the context of the test.
-   * @return the file name, after {@link ReportPathResolver#component} makes it safe.
+   * @param directory the report directory.
+   * @param name the name of the test.
+   * @return the file name without the extension.
    */
-  private @Nullable String generateFileName(ITestContext context) {
-    String fileName;
-    String keyToSearch = context.getSuite().getName() + context.getName();
-    if (m_fileNameMap.get(keyToSearch) == null) {
-      fileName = context.getName();
-    } else {
-      fileName = context.getName() + m_fileNameIncrementer++;
+  private synchronized String generateFileName(Path directory, String name) {
+    String fileName = ReportPathResolver.component(name);
+    while (!m_reportPaths.add(directory.resolve(fileName))) {
+      fileName = ReportPathResolver.component(name + m_fileNameIncrementer++);
     }
-
-    m_fileNameMap.put(keyToSearch, fileName);
-    return ReportPathResolver.component(fileName);
+    return fileName;
   }
 }

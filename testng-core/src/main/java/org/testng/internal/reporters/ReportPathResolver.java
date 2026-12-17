@@ -138,6 +138,20 @@ public final class ReportPathResolver {
     validateDirectory(Path.of(directory));
   }
 
+  /**
+   * Checks the report directory and resolves links in its parents. Two paths to the same output
+   * directory then give the same name, even before the report writer creates the directory.
+   *
+   * @param directory the path of the report directory.
+   * @return the absolute path of the report directory.
+   * @throws TestNGException when the directory fails {@link #validateDirectory(String)} or TestNG
+   *     cannot resolve the path.
+   */
+  public static Path canonicalDirectory(String directory) {
+    validateDirectory(directory);
+    return canonicalRoot(directory);
+  }
+
   private static void validateDirectory(Path directory) {
     try {
       BasicFileAttributes attributes =
