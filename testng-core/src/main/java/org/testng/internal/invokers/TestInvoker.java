@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -164,6 +165,17 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
         testMethod.getConstructorOrMethod().requireMethod(), annotationFinder())) {
       // A method that is not enabled does not run.
       return Collections.emptyList();
+    }
+
+    if (m_skipFailedInvocationCounts || testMethod.skipFailedInvocations()) {
+      PooledFailures pooled = m_pooledFailures.get(testMethod);
+      if (pooled != null) {
+        Object @Nullable [] failedParameters = pooled.firstFailedParameters.get();
+        if (failedParameters != null) {
+          return Collections.singletonList(
+              reportCancelledPooledInvocation(testMethod, failedParameters));
+        }
+      }
     }
 
     Map<String, String> parameters = testMethod.findMethodParameters(context.getCurrentXmlTest());
@@ -547,6 +559,33 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
       m_notifier.addSkippedTest(testMethod, tr);
     }
     runTestResultListener(tr);
+  }
+
+  /** Reports the one invocation of a pooled worker that does not run. */
+  private ITestResult reportCancelledPooledInvocation(
+      ITestNGMethod testMethod, Object[] parameterValues) {
+    long start = System.currentTimeMillis();
+    ITestResult result =
+        TestResult.newEndTimeAwareTestResult(testMethod, m_testContext, null, start);
+    result.setParameters(parameterValues);
+    // Count this result so a suite time-out does not report another result for the same clone.
+    testMethod.incrementCurrentInvocationCount();
+    Reporter.setCurrentTestResult(result);
+    try {
+      try {
+        notifyStartOfSkippedTest(result);
+      } catch (Throwable listenerFailure) {
+        result.setThrowable(listenerFailure);
+        result.setStatus(ITestResult.FAILURE);
+        reportUninvoked(testMethod, result);
+        return result;
+      }
+      m_notifier.addSkippedTest(testMethod, result);
+      invokeListenersForSkippedTestResult(result, new InvokedMethod(start, result));
+      return result;
+    } finally {
+      Reporter.setCurrentTestResult(null);
+    }
   }
 
   @Override
@@ -1092,6 +1131,9 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
     PooledFailures pooled = m_pooledFailures.get(testMethod);
     if (pooled != null) {
       count = pooled.count.incrementAndGet();
+      if (m_skipFailedInvocationCounts || testMethod.skipFailedInvocations()) {
+        pooled.firstFailedParameters.compareAndSet(null, testResult.getParameters());
+      }
       counter = pooled.counter;
       invocationCount = pooled.invocationCount;
     }
@@ -1120,6 +1162,9 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
 
     final AtomicInteger count = new AtomicInteger();
     final Map<Object, AtomicInteger> counter = new ConcurrentHashMap<>();
+
+    /** The parameter values to report for cancelled invocations, when cancellation is on. */
+    final AtomicReference<Object @Nullable []> firstFailedParameters = new AtomicReference<>();
 
     PooledFailures(ITestNGMethod testMethod) {
       this.invocationCount = testMethod.getInvocationCount();
@@ -1482,6 +1527,12 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
     }
     // Set each value of the result before the listeners learn that it started.
     result.setParameters(parameterValues);
+    notifyStartOfSkippedTest(result);
+    Reporter.setCurrentTestResult(result);
+    return result;
+  }
+
+  private void notifyStartOfSkippedTest(ITestResult result) {
     result.setStatus(ITestResult.STARTED);
     try {
       runTestResultListener(result);
@@ -1492,8 +1543,6 @@ class TestInvoker extends BaseInvoker implements ITestInvoker {
       // GITHUB-2721.
     }
     result.setStatus(TestResult.SKIP);
-    Reporter.setCurrentTestResult(result);
-    return result;
   }
 
   private static final AutoCloseableLock internalLock = new AutoCloseableLock();
